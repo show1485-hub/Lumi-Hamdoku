@@ -213,7 +213,7 @@ export function setup(ctx) {
       p: puzzle, n, colors: colorOrder, marks: new Array(n * n).fill(0), by: new Array(n * n).fill(''),
       seeds: 3, mistakes: 0, hints: 0, mode: settings.mode, difficulty: settings.difficulty,
       active: 0, lastTick: Date.now(), over: null, history: [], turn: 'user',
-      vs: { done: 0, next: 0 }, combo: 0,
+      vs: { done: 0, next: 0 }, combo: 0, cm: new Array(n * n).fill(0), cflash: {},
     };
     if (game.mode === 'vs') game.vs.next = vsInterval();
     view = 'game'; lastActAt = Date.now(); idleSaid = false;
@@ -236,7 +236,7 @@ export function setup(ctx) {
     if (game.mode === 'vs' && live) {
       game.vs.next -= 0.5;
       if (game.vs.next <= 0) {
-        game.vs.done++; game.vs.next = vsInterval();
+        if (!charStep()) return; // 이번 단계는 ✕·실수만
         const n = game.n, k = game.vs.done, mine = userCount();
         renderVsBar();
         if (k >= n) return finish('lose');
@@ -251,11 +251,39 @@ export function setup(ctx) {
     const base = d.perHam * (SKILL[settings.skill] || SKILL.normal).k * (0.7 + (game?.n || 6) / 20);
     return base * (0.6 + Math.random() * 0.8);
   }
+  // 대결: 캐릭터 판에서 한 단계 진행. 햄스터를 놓았으면 true
+  function charStep() {
+    const { n, p, cm } = game;
+    const target = charPick(cm);
+    if (target == null) { game.vs.done = n; return true; }
+    const g = p.regions[target];
+    const missP = { slow: 0.22, normal: 0.12, pro: 0.04 }[settings.skill] ?? 0.12;
+    const wrongs = []; for (let j = 0; j < n * n; j++) if (p.regions[j] === g && j !== target && cm[j] === 0 && open(j, cm)) wrongs.push(j);
+    const r = Math.random();
+    if (wrongs.length && r < missP) { // 틀린 칸에 놓았다가 당황
+      const j = wrongs[Math.floor(Math.random() * wrongs.length)];
+      game.cflash[j] = 'sad'; renderCharBoard();
+      setTimeout(() => { if (!game) return; delete game.cflash[j]; game.cm[j] = 1; renderCharBoard(); }, 900);
+      game.vs.next = vsInterval() * 0.45;
+      if (Math.random() < 0.5) talk('vsCharMiss', `${nameOr()}이(가) 자기 판에서 햄스터를 틀린 칸에 놓았다가 당황했다.`);
+      return false;
+    }
+    if (wrongs.length >= 2 && r < missP + 0.45) { // 고민하며 ✕부터
+      shuffle(wrongs, Math.random).slice(0, 1 + Math.floor(Math.random() * 2)).forEach((j) => { cm[j] = 1; });
+      renderCharBoard(); game.vs.next = vsInterval() * 0.3;
+      return false;
+    }
+    cm[target] = 2; autoXAround(target, cm);
+    game.cflash[target] = 'happy'; setTimeout(() => { if (game) { delete game.cflash[target]; renderCharBoard(); } }, 900);
+    game.vs.done++; game.vs.next = vsInterval() * 0.75;
+    renderCharBoard();
+    return true;
+  }
   const userCount = () => game ? game.marks.filter((m) => m === 2).length : 0;
 
   // 아직 햄스터를 놓을 수 있는 칸인가 (놓인 햄스터들과 안 겹침)
-  function open(i) {
-    const { n, p, marks } = game; if (marks[i] !== 0 && marks[i] !== 1) return false;
+  function open(i, marks = game.marks) {
+    const { n, p } = game; if (marks[i] !== 0 && marks[i] !== 1) return false;
     const r = Math.floor(i / n), c = i % n;
     for (let j = 0; j < n * n; j++) {
       if (marks[j] !== 2) continue;
@@ -264,8 +292,8 @@ export function setup(ctx) {
     }
     return true;
   }
-  function autoXAround(i) {
-    const { n, p, marks } = game; const r = Math.floor(i / n), c = i % n;
+  function autoXAround(i, marks = game.marks) {
+    const { n, p } = game; const r = Math.floor(i / n), c = i % n;
     for (let j = 0; j < n * n; j++) {
       if (marks[j] !== 0) continue;
       const rr = Math.floor(j / n), cc = j % n;
@@ -273,13 +301,13 @@ export function setup(ctx) {
     }
   }
   // 캐릭터가 둘 칸: 남은 후보가 가장 적은 구역의 정답 칸
-  function charPick() {
-    const { n, p, marks } = game; let best = null, bestCnt = 99;
+  function charPick(marks = game.marks) {
+    const { n, p } = game; let best = null, bestCnt = 99;
     for (let g = 0; g < n; g++) {
       const r = p.solution.findIndex((c, rr) => p.regions[rr * n + c] === g);
       const ans = r * n + p.solution[r];
       if (marks[ans] === 2) continue;
-      let cnt = 0; for (let j = 0; j < n * n; j++) if (p.regions[j] === g && marks[j] !== 1 && open(j)) cnt++;
+      let cnt = 0; for (let j = 0; j < n * n; j++) if (p.regions[j] === g && marks[j] !== 1 && open(j, marks)) cnt++;
       if (cnt < bestCnt) { bestCnt = cnt; best = ans; }
     }
     return best;
@@ -383,7 +411,7 @@ export function setup(ctx) {
   const FALLBACK = {
     start: ['좋아, 시작해 볼까?', '이번 판도 같이 해 보자.'], good: ['오, 맞혔네.', '좋아, 그거야!'], combo: ['연속으로 맞히네?', '오늘 감 좋은데?'],
     miss: ['앗, 거기는 아니야.', '아깝다, 다시 생각해 봐.'], charTurn: ['내 차례! 여기다.', '이 녀석은 여기 있었네.'], hint: ['여기 봐 봐.', '이 칸이야, 쉿.'],
-    idle: ['많이 어려워?', '천천히 해도 돼.'], vsHalf: ['나 벌써 반이나 찾았다?', '서둘러야 할걸?'], vsLast: ['한 마리만 더!', '이제 끝이 보인다.'], vsLead: ['어라, 빠르네?', '잠깐, 벌써?'],
+    idle: ['많이 어려워?', '천천히 해도 돼.'], vsHalf: ['나 벌써 반이나 찾았다?', '서둘러야 할걸?'], vsLast: ['한 마리만 더!', '이제 끝이 보인다.'], vsLead: ['어라, 빠르네?', '잠깐, 벌써?'], vsCharMiss: ['앗, 이게 아니었나…', '방금 건 못 본 걸로 해.'],
     end: ['수고했어!', '재밌었다, 한 판 더?'],
   };
   function situation() {
@@ -470,7 +498,13 @@ export function setup(ctx) {
       </div>
       ${rulesHTML()}
       <div data-hd="vs"></div>
-      <div class="hd-board-wrap"><div class="hd-board" data-hd="board" style="--n:${g.n}"></div><div data-hd="over"></div></div>
+      ${g.mode === 'vs' ? `<div class="hd-duel">
+        <div class="hd-side me"><div class="hd-side-lab"><span>나</span><b data-hd="mecnt"></b></div>
+          <div class="hd-board-wrap"><div class="hd-board" data-hd="board" style="--n:${g.n}"></div></div></div>
+        <div class="hd-side char"><div class="hd-side-lab"><span>${esc(nameOr())}</span><b data-hd="chcnt"></b></div>
+          <div class="hd-board-wrap mini"><div class="hd-board" data-hd="cboard" style="--n:${g.n}"></div></div></div>
+        <div data-hd="over"></div>
+      </div>` : `<div class="hd-board-wrap"><div class="hd-board" data-hd="board" style="--n:${g.n}"></div><div data-hd="over"></div></div>`}
       <div class="hd-tools">
         <button data-act="undo">↶ 되돌리기</button>
         <button data-act="clearx">✕ 지우기</button>
@@ -481,7 +515,19 @@ export function setup(ctx) {
       <p class="hd-tip">칸을 누르면 빈칸 → ✕ → 햄스터. 빈칸에서 손가락을 끌면 ✕를 여러 개 칠 수 있어요.</p>`;
     renderAll(); renderSpeech();
   }
-  function renderAll() { renderBoard(); renderPills(); renderVsBar(); renderOver(); }
+  function renderAll() { renderBoard(); renderCharBoard(); renderPills(); renderVsBar(); renderOver(); }
+  function renderCharBoard() {
+    const b = root.querySelector('[data-hd="cboard"]'); if (!b || !game) return;
+    const { n, p, colors, cm, cflash } = game;
+    let h = '';
+    for (let i = 0; i < n * n; i++) {
+      const f = cflash[i], m = cm[i];
+      const inner = f === 'sad' ? `<img class="hd-ham shake" src="${img('sad')}" alt="">`
+        : m === 2 ? `<img class="hd-ham${f === 'happy' ? ' pop' : ''}" src="${img(f === 'happy' || game.over === 'lose' ? 'happy' : 'base')}" alt="">` : m === 1 ? X_SVG : '';
+      h += `<div class="hd-cell" style="background:${colors[p.regions[i]]}">${inner}</div>`;
+    }
+    b.innerHTML = h;
+  }
   function renderPills() {
     if (!game) return;
     const c = root.querySelector('[data-hd="count"]'); if (c) c.textContent = `${userCount()}/${game.n}`;
@@ -490,10 +536,11 @@ export function setup(ctx) {
   function renderVsBar() {
     const el = root.querySelector('[data-hd="vs"]'); if (!el || !game) return;
     if (game.mode === 'coop') { el.innerHTML = `<div class="hd-turn${game.turn === 'char' ? ' char' : ''}">${game.turn === 'user' ? '내 차례예요' : esc(nameOr()) + ' 차례…'}</div>`; return; }
-    if (game.mode !== 'vs') { el.innerHTML = ''; return; }
-    const n = game.n;
-    const bar = (label, k, cls) => `<div class="hd-vs ${cls}"><span>${esc(label)}</span><div><i style="width:${(k / n) * 100}%"></i></div><b>${k}/${n}</b></div>`;
-    el.innerHTML = bar('나', userCount(), 'me') + bar(nameOr(), game.vs.done, 'char');
+    el.innerHTML = '';
+    if (game.mode !== 'vs') return;
+    const n = game.n, a = root.querySelector('[data-hd="mecnt"]'), b = root.querySelector('[data-hd="chcnt"]');
+    if (a) a.textContent = `${userCount()}/${n}`;
+    if (b) b.textContent = `${game.vs.done}/${n}`;
   }
   function renderBoard() {
     const b = root.querySelector('[data-hd="board"]'); if (!b || !game) return;
@@ -574,7 +621,7 @@ export function setup(ctx) {
   // ── 입력 ──
   let drag = null;
   root.addEventListener('pointerdown', (e) => {
-    const cell = e.target.closest('.hd-cell'); if (!cell || !game || game.over) return;
+    const cell = e.target.closest('.hd-cell[data-i]'); if (!cell || !game || game.over) return;
     const i = Number(cell.dataset.i);
     drag = { start: i, x: e.clientX, y: e.clientY, moved: false, mode: game.marks[i] === 1 ? 0 : 1, touched: new Set() };
     try { cell.releasePointerCapture?.(e.pointerId); } catch (_) { /* allow elementFromPoint */ }
@@ -585,7 +632,7 @@ export function setup(ctx) {
     if (game.mode === 'coop' && game.turn !== 'user') return;
     e.preventDefault();
     if (!drag.moved) { drag.moved = true; dragMark(drag.start); }
-    const el = doc.elementFromPoint(e.clientX, e.clientY)?.closest?.('.hd-cell');
+    const el = doc.elementFromPoint(e.clientX, e.clientY)?.closest?.('.hd-cell[data-i]');
     if (el) dragMark(Number(el.dataset.i));
   });
   function dragMark(i) {
@@ -693,6 +740,12 @@ const CSS = `
 .hd-rules>div{display:flex;align-items:center;gap:6px;background:#f6ecdc;border-radius:10px;padding:6px;font-size:11.5px;font-weight:700;line-height:1.25}
 .hd-mini{display:grid;grid-template-columns:repeat(3,9px);gap:1.5px;flex:none}
 .hd-mini i{width:9px;height:9px;border-radius:2px;background:#d9cbb6}.hd-mini i.x{background:#b5806a}.hd-mini i.h{background:#f2a65a;border-radius:50%}
+.hd-duel{position:relative;display:grid;grid-template-columns:62fr 38fr;gap:8px;align-items:start}
+@media (min-width:520px){.hd-duel{grid-template-columns:1fr 1fr}}
+.hd-side-lab{display:flex;justify-content:space-between;align-items:baseline;font-weight:900;font-size:13px;padding:0 4px 4px}
+.hd-side-lab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hd-side.me b{color:#5aa63c}.hd-side.char b{color:#d05fbf}
+.hd-board-wrap.mini{padding:5px;border-radius:12px;pointer-events:none}.hd-board-wrap.mini .hd-board{gap:2px}.hd-board-wrap.mini .hd-cell{border-radius:4px;box-shadow:inset 0 -2px 0 #0000001a}
+.hd-duel .hd-board-wrap:not(.mini){padding:6px}.hd-duel .hd-board{gap:clamp(2px,.7vw,5px)}
 .hd-board-wrap{position:relative;background:var(--hd-soft);border-radius:18px;padding:8px;box-shadow:0 4px 14px #0001}
 .hd-board{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:clamp(3px,1vw,6px);touch-action:none}
 .hd-cell{aspect-ratio:1;border-radius:clamp(5px,1.6vw,11px);display:grid;place-items:center;position:relative;cursor:pointer;overflow:hidden;box-shadow:inset 0 -3px 0 #0000001a}
