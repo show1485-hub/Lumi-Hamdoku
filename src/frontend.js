@@ -136,7 +136,7 @@ const SEED = (lost) => `<svg viewBox="0 0 20 30" class="hd-seed${lost ? ' lost' 
 const PALETTE = ['#f0958a', '#f0c95e', '#6f86d6', '#5cbf6e', '#e07ad0', '#7fc6ec', '#f2a65a', '#45bfae', '#a98be0'];
 const DIFF = { easy: { ko: '쉬움', min: 1, mult: 1, perHam: 10 }, normal: { ko: '보통', min: 2, mult: 1.5, perHam: 16 }, hard: { ko: '어려움', min: 3, mult: 2, perHam: 24 } };
 const MODES = { coop: { ko: '협동', d: '번갈아 한 마리씩 · 막히면 도와달라고 하기' }, vs: { ko: '대결', d: '같은 판을 누가 먼저 다 찾나' }, watch: { ko: '구경', d: '혼자 풀고 캐릭터는 옆에서 한마디' } };
-const SKILL = { slow: { ko: '느긋', k: 1 }, normal: { ko: '보통', k: 0.6 }, pro: { ko: '고수', k: 0.33 }, god: { ko: '신', k: 0.18 } };
+const SKILL = { slow: { ko: '생초보', k: 1 }, normal: { ko: '중수', k: 0.6 }, pro: { ko: '쌉고수', k: 0.33 }, god: { ko: '신', k: 0.18 } };
 const FREQ = { rare: { ko: '가끔', cd: 40, p: 0.25 }, some: { ko: '종종', cd: 20, p: 0.45 }, often: { ko: '자주', cd: 10, p: 0.75 } };
 
 function pickText(m) {
