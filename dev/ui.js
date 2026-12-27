@@ -4,9 +4,9 @@ const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 const X_SVG = '<svg viewBox="0 0 24 24" class="hd-x"><path d="M6 6l12 12M18 6 6 18" stroke="#fff" stroke-width="4.2" stroke-linecap="round"/></svg>';
 const SEED = (lost) => `<svg viewBox="0 0 20 30" class="hd-seed${lost ? ' lost' : ''}"><path d="M10 1C4 7 3 17 5 23c1 4 3 6 5 6s4-2 5-6c2-6 1-16-5-22z" fill="${lost ? '#d9776b' : '#8a7356'}" stroke="#3e2f22" stroke-width="1.6"/><path d="M10 4v23M7 8c-1 6-1 12 1 18M13 8c1 6 1 12-1 18" stroke="${lost ? '#f4c2b8' : '#efe2c6'}" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>`;
 const PALETTE = ['#f0958a', '#f0c95e', '#6f86d6', '#5cbf6e', '#e07ad0', '#7fc6ec', '#f2a65a', '#45bfae', '#a98be0'];
-const DIFF = { easy: { ko: '쉬움', min: 1, mult: 1, perHam: 13 }, normal: { ko: '보통', min: 2, mult: 1.5, perHam: 20 }, hard: { ko: '어려움', min: 3, mult: 2, perHam: 30 } };
+const DIFF = { easy: { ko: '쉬움', min: 1, mult: 1, perHam: 10 }, normal: { ko: '보통', min: 2, mult: 1.5, perHam: 16 }, hard: { ko: '어려움', min: 3, mult: 2, perHam: 24 } };
 const MODES = { coop: { ko: '협동', d: '번갈아 한 마리씩 · 막히면 도와달라고 하기' }, vs: { ko: '대결', d: '같은 판을 누가 먼저 다 찾나' }, watch: { ko: '구경', d: '혼자 풀고 캐릭터는 옆에서 한마디' } };
-const SKILL = { slow: { ko: '느긋', k: 1.6 }, normal: { ko: '보통', k: 1 }, pro: { ko: '고수', k: 0.6 } };
+const SKILL = { slow: { ko: '느긋', k: 1 }, normal: { ko: '보통', k: 0.6 }, pro: { ko: '고수', k: 0.33 }, god: { ko: '신', k: 0.18 } };
 const FREQ = { rare: { ko: '가끔', cd: 40, p: 0.25 }, some: { ko: '종종', cd: 20, p: 0.45 }, often: { ko: '자주', cd: 10, p: 0.75 } };
 
 function pickText(m) {
@@ -127,7 +127,7 @@ export function setup(ctx) {
     const target = charPick(cm);
     if (target == null) { game.vs.done = n; return true; }
     const g = p.regions[target];
-    const missP = { slow: 0.22, normal: 0.12, pro: 0.04 }[settings.skill] ?? 0.12;
+    const missP = { slow: 0.22, normal: 0.12, pro: 0.04, god: 0.01 }[settings.skill] ?? 0.12;
     const wrongs = []; for (let j = 0; j < n * n; j++) if (p.regions[j] === g && j !== target && cm[j] === 0 && open(j, cm)) wrongs.push(j);
     const r = Math.random();
     if (wrongs.length && r < missP) { // 틀린 칸에 놓았다가 당황
@@ -147,6 +147,7 @@ export function setup(ctx) {
     game.cflash[target] = 'happy'; setTimeout(() => { if (game) { delete game.cflash[target]; renderCharBoard(); } }, 900);
     game.vs.done++; game.vs.next = vsInterval() * 0.75;
     renderCharBoard();
+    if (game.vs.done < n - 1 && game.vs.done !== Math.ceil(n / 2) && Math.random() < 0.3) talk('vsCharGood', `${nameOr()}이(가) 자기 판에서 햄스터를 하나 더 찾았다. (${nameOr()} ${game.vs.done}/${n}, 유저 ${userCount()}/${n})`);
     return true;
   }
   const userCount = () => game ? game.marks.filter((m) => m === 2).length : 0;
@@ -206,9 +207,14 @@ export function setup(ctx) {
     if (placeHamster(i, 'user')) {
       game.combo++;
       const k = userCount(), n = game.n;
+      const copied = game.mode === 'vs' && game.cm[i] === 2;
+      if (copied) game.copies = (game.copies || 0) + 1;
       renderAll();
       if (k >= n) return finish(game.mode === 'vs' ? 'win' : 'clear');
-      if (game.mode === 'vs' && k === game.vs.done + 1 && k >= 2 && Math.random() < 0.6) talk('vsLead', `유저가 햄스터 ${k}/${n}마리로 ${nameOr()}(${game.vs.done}마리)을(를) 앞질렀다.`);
+      if (copied && (game.copies === 1 || game.copies >= 3 || Math.random() < 0.5)) talk('vsCopy', game.copies >= 3
+        ? `유저가 또 ${nameOr()}의 판을 훔쳐보고 똑같은 칸에 햄스터를 놓았다. 벌써 ${game.copies}번째 컨닝이다. (유저 ${k}/${n}, ${nameOr()} ${game.vs.done}/${n})`
+        : `유저가 ${nameOr()}의 판을 슬쩍 훔쳐보고, ${nameOr()}이(가) 이미 찾은 칸과 똑같은 자리에 햄스터를 놓은 것 같다. 컨닝을 눈치챘다. (유저 ${k}/${n})`, game.copies === 1 || game.copies === 3);
+      else if (game.mode === 'vs' && k === game.vs.done + 1 && k >= 2 && Math.random() < 0.6) talk('vsLead', `유저가 햄스터 ${k}/${n}마리로 ${nameOr()}(${game.vs.done}마리)을(를) 앞질렀다.`);
       else if (game.combo >= 3 && game.combo % 3 === 0) talk('combo', `유저가 틀리지 않고 연속으로 ${game.combo}마리째 맞혔다. (${k}/${n})`);
       else talk('good', `유저가 햄스터 자리를 정확히 찾아 놓았다. (${k}/${n})`);
       if (game.mode === 'coop') { game.turn = 'char'; renderAll(); setTimeout(charTurn, 1100); }
@@ -269,7 +275,7 @@ export function setup(ctx) {
     const desc = {
       clear: game.mode === 'coop' ? `${nameOr()}와(과) 유저가 함께 판을 다 풀었다! (${fmt(sec)}, 실수 ${game.mistakes}번)` : `유저가 판을 다 풀었다! (${fmt(sec)}, 실수 ${game.mistakes}번)`,
       fail: '해바라기씨를 다 잃어서 이번 판은 실패했다.',
-      win: `대결에서 유저가 ${nameOr()}보다 먼저 햄스터를 다 찾아서 이겼다! (${fmt(sec)})`,
+      win: `대결에서 유저가 ${nameOr()}보다 먼저 햄스터를 다 찾아서 이겼다! (${fmt(sec)})` + (game.copies ? ` 그런데 그중 ${game.copies}마리는 ${nameOr()}의 판을 컨닝해서 찾았다.` : ''),
       lose: game.seeds <= 0 ? `대결 중 유저가 해바라기씨를 다 잃어서 ${nameOr()}이(가) 이겼다.` : `대결에서 ${nameOr()}이(가) 먼저 햄스터를 다 찾아서 이겼다. 유저는 ${userCount()}/${n}마리.`,
     }[outcome];
     talk('end', desc, true);
@@ -281,7 +287,7 @@ export function setup(ctx) {
   const FALLBACK = {
     start: ['좋아, 시작해 볼까?', '이번 판도 같이 해 보자.'], good: ['오, 맞혔네.', '좋아, 그거야!'], combo: ['연속으로 맞히네?', '오늘 감 좋은데?'],
     miss: ['앗, 거기는 아니야.', '아깝다, 다시 생각해 봐.'], charTurn: ['내 차례! 여기다.', '이 녀석은 여기 있었네.'], hint: ['여기 봐 봐.', '이 칸이야, 쉿.'],
-    idle: ['많이 어려워?', '천천히 해도 돼.'], vsHalf: ['나 벌써 반이나 찾았다?', '서둘러야 할걸?'], vsLast: ['한 마리만 더!', '이제 끝이 보인다.'], vsLead: ['어라, 빠르네?', '잠깐, 벌써?'], vsCharMiss: ['앗, 이게 아니었나…', '방금 건 못 본 걸로 해.'],
+    idle: ['많이 어려워?', '천천히 해도 돼.'], vsHalf: ['나 벌써 반이나 찾았다?', '서둘러야 할걸?'], vsLast: ['한 마리만 더!', '이제 끝이 보인다.'], vsLead: ['어라, 빠르네?', '잠깐, 벌써?'], vsCharMiss: ['앗, 이게 아니었나…', '방금 건 못 본 걸로 해.'], vsCopy: ['야, 너 방금 내 판 봤지?', '어디서 베끼고 있어?'], vsCharGood: ['하나 더 찾았다~', '이 정도는 껌이지.'],
     end: ['수고했어!', '재밌었다, 한 판 더?'],
   };
   function situation() {
