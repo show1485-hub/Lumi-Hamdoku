@@ -2,7 +2,7 @@
   "version": "0.3.1",
   "name": "햄도쿠 (Hamdoku)",
   "identifier": "lv_hamdoku",
-  "author": "희님",
+  "author": "엔키",
   "github": "https://github.com/show1485-hub/Lumi-Hamdoku",
   "homepage": "https://github.com/show1485-hub/Lumi-Hamdoku",
   "description": "캐릭터와 함께 하는 햄스터 찾기 퍼즐. 색깔·가로줄·세로줄마다 햄스터 한 마리, 서로 붙으면 안 돼요. 협동·대결·구경 모드, 캐릭터 실시간 대사, 대화방별 레벨·점수·전적 기록.",
